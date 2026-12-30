@@ -11,6 +11,7 @@ type Track = Parameters<AudioApi['music']>[0];
 type Playing = { source: AudioBufferSourceNode; gain: GainNode; id: string; channel: Channel; rate: number; pos?: Vector3; pan?: StereoPannerNode; priority: number };
 const room = ['','nave','radiance','void'];
 const reprise = !Object.keys(files).some(path=>path.endsWith('/p2.mp3'));
+const titleReprise = !files['./assets/title.mp3'];
 
 function impulse(ac: BaseAudioContext, phase: Phase) {
   const b = ac.createBuffer(2, Math.floor(ac.sampleRate * [0,1.15,1.75,1.45][phase]), ac.sampleRate);
@@ -150,7 +151,8 @@ export function createAudio(ctx: Ctx, ac: BaseAudioContext = new AudioContext({ 
     if (music?.id!==wanted && (music || wanted==='none'||buffers.has(wanted))) {
       stop(music,fade); music=undefined;
       if(wanted!=='none' && buffers.has(wanted)) {
-        music=start(wanted,'music',0,reprise&&wanted==='p2'?1.05946:wanted==='title'?.94:1,undefined,wanted!=='death');
+        const rate=reprise&&wanted==='p2'?1.05946:titleReprise&&wanted==='title'?.94:1;
+        music=start(wanted,'music',0,rate,undefined,wanted!=='death');
         music?.gain.gain.linearRampToValueAtTime(.68,now()+fade);
       }
     }
@@ -200,8 +202,8 @@ export function createAudio(ctx: Ctx, ac: BaseAudioContext = new AudioContext({ 
         if(s.id==='charge' && ctx.player.state!=='charge' && !paused) {stop(s); continue;}
         if(!s.priority) target(s.source.playbackRate,s.rate*(paused?1:.72+.28*ctx.clock.scale),.06);
         position(s);
-      } else if(s.channel==='music' && (s.id!=='p2' || reprise)) {
-        // A dedicated phase-two recording keeps its written tempo and tuning.
+      } else if(s.channel==='music' && (s.id!=='p2' || reprise) && (s.id!=='title' || titleReprise)) {
+        // Dedicated phase-two and title recordings keep their written tempo and tuning.
         target(s.source.playbackRate,s.rate*(1+(level-1)*.14),.6);
       }
     }
@@ -209,15 +211,21 @@ export function createAudio(ctx: Ctx, ac: BaseAudioContext = new AudioContext({ 
   async function decode([path,url]:[string,string]) {
     const id=path.split('/').pop()!.split('.')[0];
     try {
-      const response=await fetch(url);
-      if(!response.ok) throw new Error(String(response.status));
+      // Hosts drop the odd request: one hiccup must not cost a voice line.
+      let response:Response|undefined;
+      for(let n=0;!response?.ok;n++) {
+        try { response=await fetch(url); } catch(e) { if(n>3) throw e; }
+        if(response?.ok) break;
+        if(n>3) throw new Error(String(response?.status));
+        await new Promise(r=>setTimeout(r,400*2**n));
+      }
       const decoder=path.includes('/vo/') ? speechDecoder :
         /^(effects|nave|radiance|void|fan|fire|dawn)$/.test(id) ? effectDecoder : ac;
       const decoded=await decoder.decodeAudioData(await response.arrayBuffer());
       buffers.set(id,decoded);
-      // The title and second phase reprise these recordings from a different entry point.
+      // Reuse existing music when a dedicated recording is absent.
       if(reprise && id==='p1') buffers.set('p2',decoded);
-      if(id==='ending' && !files['./assets/title.mp3']) buffers.set('title',decoded);
+      if(titleReprise && id==='ending') buffers.set('title',decoded);
       beds();
     } catch(e) {
       unavailable.add(id);
@@ -231,8 +239,10 @@ export function createAudio(ctx: Ctx, ac: BaseAudioContext = new AudioContext({ 
       for(const entry of Object.entries(files))
         (/\/(effects|nave|title|ending|p1|p1_\w+|intro_\d+|heal_1|lowhp_1|kill_[12])\./.test(entry[0])?first:later).push(entry);
       const load=async (queue:[string,string][])=>{while(queue.length) await decode(queue.shift()!);};
-      await Promise.all(Array.from({length:5},()=>load(first)));
-      const background=Promise.all(Array.from({length:3},()=>load(later)));
+      // Title and first-phase sounds load first; a slow connection finishes them behind the title screen.
+      const opening=Promise.all(Array.from({length:6},()=>load(first)));
+      const background=opening.then(()=>Promise.all(Array.from({length:3},()=>load(later))));
+      await Promise.race([opening,new Promise(r=>setTimeout(r,6000))]);
       if(ac instanceof OfflineAudioContext) await background;
     },
     unlock() {
