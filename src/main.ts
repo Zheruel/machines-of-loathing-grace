@@ -1,0 +1,1 @@
+import { Game } from './core/game'; const g = new Game(); (window as any).__game = g; g.boot().catch(e => { console.error(e); document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;inset:0;color:#f88;padding:2em;z-index:99">${e.stack}</pre>`); });

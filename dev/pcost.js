@@ -1,0 +1,4 @@
+// What the player costs per frame, measured in alternation so that other load on the machine cancels out. Page must run manual=1.
+export async function run(rounds = 24) { const g = window.__game, c = g.ctx, P = c.player, gl = c.renderer.getContext(), px = new Uint8Array(4), a = [[], []]; c.cameraRig.snapBehind(); await g.step(1); const fin = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  for (let r = 0; r < rounds; r++) for (const v of [0, 1]) { P.char.group.visible = !!v; g.tick(1 / 60); fin(); const t = performance.now(); for (let i = 0; i < 6; i++) g.tick(1 / 60); fin(); a[v].push((performance.now() - t) / 6); await 0; }
+  const med = x => x.sort((p, q) => p - q)[x.length >> 1]; let t = performance.now(); for (let i = 0; i < 300; i++) P.char.update(1 / 60); const cpu = (performance.now() - t) / 300; return `frame without player ${med(a[0]).toFixed(2)} ms, with ${med(a[1]).toFixed(2)} ms, char.update ${cpu.toFixed(3)} ms`; }

@@ -1,0 +1,26 @@
+const game=window.__game,c=game.ctx, clocks=new Set(),starts=[],stops=[];
+const original=AudioBufferSourceNode.prototype.start,originalStop=AudioBufferSourceNode.prototype.stop;
+AudioBufferSourceNode.prototype.start=function(...args) {
+  clocks.add(this.context);starts.push(this);return original.apply(this,args);
+};
+AudioBufferSourceNode.prototype.stop=function(...args) {stops.push(this);return originalStop.apply(this,args);};
+const delay=t=>new Promise(r=>setTimeout(r,t));
+c.audio.unlock();
+game.begin(true);
+await game.step(.05);
+c.bus.emit('cine:cue',{name:'birth'});
+await delay(75);
+const main=starts[0].context;
+game.pause(true); await delay(50);
+const frozen=main.currentTime;
+c.bus.emit('ui:click',{});
+await delay(180);
+const check={paused:c.flow.state,clock:main.state,drift:main.currentTime-frozen,ui:starts.at(-1).context!==main&&starts.at(-1).context.state==='running'};
+game.pause(false);await delay(120);
+check.resumed=c.flow.state;check.advance=main.currentTime-frozen;
+game.pause(true);await delay(80);
+const cinematic=starts.filter(s=>s.context===main);
+game.title();await delay(100);
+check.exit=[c.flow.state,main.state];check.left=cinematic.filter(s=>!stops.includes(s)).map(s=>s.buffer.duration);
+if(check.drift || !check.ui || check.advance<=0 || check.left.length) console.error('pause check failed');
+return check;

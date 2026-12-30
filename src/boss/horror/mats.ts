@@ -1,0 +1,83 @@
+/** Materials for ASMODEAI. One shared uniform block so heat, gaze and life drive every surface together. */
+import * as THREE from 'three';
+import { charMaterial, NOISE, WINDOW } from '../../kit/materials';
+import { HC } from './rig';
+export const EYES = 32;
+export interface HU { uT: { value: number }; uHeat: { value: number }; uGaze: { value: number }; uLight: { value: number }; uLook: { value: THREE.Vector3[] }; uOpen: { value: Float32Array }; uDis: { value: number }; uFl: { value: number }; /** 0..1 damage */ uWear: { value: number }; /** breath -1..1 */ uBr: { value: number }; /** eyes wander 0..1 */ uDart: { value: number }; /** 1 at the moment every eye snaps to you */ uSnap: { value: number } }
+export const newUniforms = (): HU => ({ uT: { value: 0 }, uHeat: { value: .45 }, uGaze: { value: 0 }, uLight: { value: 1 }, uLook: { value: [0, 1, 2, 3].map(() => new THREE.Vector3(0, 2, 12)) }, uOpen: { value: new Float32Array(EYES).fill(1) }, uDis: { value: 0 }, uFl: { value: 0 }, uWear: { value: 0 }, uBr: { value: 0 }, uDart: { value: 0 }, uSnap: { value: 0 } });
+/** the ribcage swells around the rack: rest-space push, so no bone (and no hand) moves */
+const BREATHE = /* glsl */`#include <morphtarget_vertex>\n{ vec2 rb=vec2(position.x*.8,position.z+.45); float rl=length(rb); float bm=smoothstep(.62,.95,rl)*smoothstep(2.9,3.9,position.y)*(1.-smoothstep(5.4,5.95,position.y))*(1.-smoothstep(1.7,1.95,abs(position.x))); transformed.xz+=rb/max(rl,.1)*bm*uBr*.10; transformed.y+=bm*uBr*.035; }`;
+const PAL = /* glsl */`const vec3 CORAL=vec3(1.,.24,.11); const vec3 TEAL=vec3(.06,.92,.78);\n`;
+const DIS = /* glsl */`{float dn=fbm(vR*2.33)+.12*vn(vR*20.); if(uDis>0.&&dn<uDis*1.15) discard;}
+// the kit's see-through window around the player, so LEDs, palm eyes and pages do not float where the arm was cut away
+if(uWindow.z>0.){ float wd=length((-vWp.xy/vWp.z-uWindow.xy)*vec2(1.,.72))*uWindow.z/uWindow.w; float wf=smoothstep(1.,.5,wd)*smoothstep(1.,2.,uWindow.z-vWp.z)*.86; if(wf>fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))) discard; }\n`;
+const patch = (m: THREE.Material, key: string, u: any, f: (s: { vertexShader: string; fragmentShader: string }) => void) => { m.onBeforeCompile = (s: any) => { Object.assign(s.uniforms, u, { uWindow: WINDOW }); f(s); s.vertexShader = 'varying vec3 vWp;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvWp=-mvPosition.xyz;'); s.fragmentShader = 'varying vec3 vWp; uniform vec4 uWindow;\n' + s.fragmentShader; }; m.customProgramCacheKey = () => key; return m; };
+
+/** wet flesh, bone, metal: kit material + veins of light, heat from the ribcage, glow from the lenses */
+export function fleshMaterial(u: HU) { const m = charMaterial({ scale: 3.4, env: 1.15 }); m.u.uRim.value.set(.085, .07, .19); const base = m.onBeforeCompile.bind(m);
+  m.onBeforeCompile = (s: any, r: any) => { base(s, r); Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader.replace('varying vec3 vRest;', 'varying vec3 vRest; varying vec3 vRN; uniform float uBr;').replace('vRest=position;', 'vRest=position; vRN=normal;').replace('#include <morphtarget_vertex>', BREATHE);
+    s.fragmentShader = s.fragmentShader.replace('normal=normalize(abs(det)*normal-g);', 'vec3 bn=abs(det)*normal-g; if(dot(bn,bn)>1e-24) normal=normalize(bn);').replace('varying vec3 vRest;', 'varying vec3 vRest; varying vec3 vRN; uniform float uT,uHeat,uGaze,uLight,uWear,uBr,uSnap;\n' + PAL)
+      .replace('totalEmissiveRadiance+=uRim*fr;', `totalEmissiveRadiance+=uRim*fr;
+ { vec3 q=vRest; float id=vSurf.w; float fl=smoothstep(4.4,4.9,id)*(1.-smoothstep(5.1,5.6,id)), sk=1.-smoothstep(.1,.5,id);
+   float n1=vn(q*1.5+3.),n2=vn(q*4.1+11.),n3=vn(q*.5+5.); float web=abs(n1*.62+n2*.38-.5); float vein=1.-smoothstep(.002,.013+fwidth(web)*.8,web); vein*=smoothstep(.42,.62,vn(q*.9+21.));
+   float pulse=.22+.95*pow(.5+.5*sin(uT*2.1-length(q-vec3(0.,4.6,-.4))*1.5+n1*2.),5.); vec3 vc=mix(CORAL,TEAL,smoothstep(.40,.56,n3));
+   totalEmissiveRadiance+=vc*vein*pulse*(fl*(1.5+uWear*.8)+sk*.16)*uLight;
+   if(uWear>.02){ float cw=abs(vn(q*3.3+40.)*.60+vn(q*8.7+7.)*.27+vn(q*21.)*.13-.5), cm=smoothstep(.0,.16,uWear*.78-vn(q*.62+17.)*.9+.02), cf=fwidth(cw), wd=.002+.017*pow(vn(q*2.7+5.),2.); float ck=(1.-smoothstep(wd*.4,wd+cf,cw))*cm, ch=(1.-smoothstep(.01,.05+cf,cw))*cm; float hard=1.-fl; diffuseColor.rgb*=1.-.6*ch*hard; totalEmissiveRadiance+=CORAL*(ck*2.5+ch*.10)*hard*(1.-.35*sk)*(.55+.45*sin(uT*3.1+n1*9.)*sin(uT*1.3+q.y))*min(uLight,1.6); }
+   vec3 RN=normalize(vRN); vec3 toC=vec3(0.,4.55,-.45)-q; toC.x*=.75; float dc=length(toC); float face=saturate(dot(RN,toC/max(dc,.01))*.75+.3);
+   totalEmissiveRadiance+=(diffuseColor.rgb*2.4+.012)*vec3(1.,.27,.10)*face*exp(-dc*dc*.42)*uHeat*(2.6+.5*sin(uT*7.+q.y*3.));
+   vec3 toL=vec3(sign(q.x)*.42,${(HC[1] + .07).toFixed(3)},${(HC[2] + 1.0).toFixed(3)})-q; float dl=length(toL); totalEmissiveRadiance+=(diffuseColor.rgb+.02)*mix(vec3(.12,.75,.66),vec3(1.6,2.2,2.),uGaze)*saturate(dot(RN,toL/max(dl,.01))*.7+.35)*exp(-dl*dl*2.6)*((2.1+1.6*uSnap)*uLight+uGaze*7.);
+   { vec3 fq=(q-vec3(0.,${(HC[1] - .30).toFixed(3)},${(HC[2] + .80).toFixed(3)}))*vec3(1.25,.85,1.); float fm=sk*exp(-dot(fq,fq)*1.5)*saturate(RN.z*.75+RN.y*.25+.28); totalEmissiveRadiance+=diffuseColor.rgb*fm*mix(vec3(.62,.56,.60),vec3(.44,.62,.62),uSnap)*(.4+.6*min(uLight,1.4)); }
+   totalEmissiveRadiance+=diffuseColor.rgb*sk*vec3(.105,.092,.115)*(.35+.65*uLight);
+   totalEmissiveRadiance+=diffuseColor.rgb*vec3(.55,.10,.13)*sk*fr*.9; }`); };
+  m.customProgramCacheKey = () => 'horrorFlesh'; return m; }
+
+/** LEDs, heat, suckers. aSurf = (phase, kind, intensity, -). kind 0 blinking LED, 1 molten heat, 2 bioluminescence, 3 steady */
+export function glowMaterial(u: HU) { const m = new THREE.MeshBasicMaterial({ vertexColors: true });
+  return patch(m, 'horrorGlow', u, s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSurf; varying vec4 vS; varying vec3 vR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS=aSurf; vR=position;').replace('#include <common>', '#include <common>\nuniform float uBr;').replace('#include <morphtarget_vertex>', BREATHE);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vS; varying vec3 vR; uniform float uT,uHeat,uGaze,uLight,uDis,uWear,uBr;\n' + NOISE + PAL).replace('#include <color_fragment>', `#include <color_fragment>\n${DIS}
+ { float row=floor((5.80-vR.y)/.292), rh=fract(sin(row*91.7+3.)*437.5), core=step(vR.y,5.85)*step(2.9,vR.y)*step(abs(vR.x),.95); float sick=core*smoothstep(rh*.95,rh*.95+.05,uWear*.92), out_=step(.52,vn(vec3(uT*(5.+rh*9.),row*13.,1.))); float rack=mix(1.,.04+1.25*out_,sick)*(1.+core*.42*uBr); float k=vS.y; float a=vS.z; vec3 c=diffuseColor.rgb; if(k<.5){ float r=fract(vS.x*7.13); float b=step(.42,vn(vec3(uT*(2.+r*9.),vS.x*91.,3.))); a*=mix(.05,1.,b)*uLight*rack; }
+   else if(k<1.5){ float n=fbm(vR*3.1+vec3(0.,-uT*.7,uT*.2)); float h=smoothstep(.25,.75,n); c=mix(vec3(.30,.02,.03),mix(vec3(1.,.20,.06),vec3(1.,.78,.40),smoothstep(.55,.95,h+uHeat*.25)),h); a*=(.25+uHeat*2.6)*rack; }
+   else if(k<2.5){ a*=(.25+1.2*pow(.5+.5*sin(uT*2.1-vS.x*6.),3.))*uLight; } else a*=uLight; diffuseColor.rgb=c*a; }`); }) as THREE.MeshBasicMaterial; }
+
+/** Every eyeball is drawn in the shader: lids, iris, pupil and gaze, so 30 eyes cost one draw call. aEye = rest centre + radius, aId = (index, group, tilt, hue) */
+export function eyeMaterial(u: HU) { const m = new THREE.MeshStandardMaterial({ roughness: .5, metalness: 0, envMapIntensity: 1.6 });
+  return patch(m, 'horrorEye', u, s => { s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 aEye,aId; varying vec4 vE,vI; varying vec3 vR,vG; varying float vO; uniform vec3 uLook[4]; uniform float uOpen[${EYES}]; uniform float uT,uDart;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvE=aEye; vI=aId; vR=position; vO=uOpen[int(aId.x+.5)]; { float st=floor(uT*(1.3+fract(aId.x*.37)*1.6)+aId.x*3.7); vec3 j=fract(sin(vec3(st*12.9,st*78.2,st*39.4)+aId.x)*4375.5)-.5; vG=normalize(uLook[int(aId.y+.5)]-aEye.xyz)+j*mix(vec3(.05,.04,0.),vec3(1.5,1.0,0.),uDart); }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vE,vI; varying vec3 vR,vG; varying float vO; uniform float uT,uGaze,uLight,uDis,uSnap; float eR; vec3 eE;\n' + NOISE + PAL)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${DIS}
+ { vec3 n=normalize(vR-vE.xyz); vec3 F=vI.y<.5||vI.y>2.5?vec3(0.,0.,1.):vec3(0.,-1.,0.); vec3 up=vI.y<.5||vI.y>2.5?vec3(0.,1.,0.):vec3(0.,0.,1.); vec3 sd=cross(up,F); float ct=cos(vI.z),st=sin(vI.z); vec3 U=up*ct+sd*st, X=sd*ct-up*st;
+   vec3 g=normalize(vG); g=normalize(mix(F,g,.8)); float a=acos(clamp(dot(n,g),-1.,1.)); vec3 gx=normalize(cross(vec3(0.,1.,.01),g)),gy=cross(g,gx); float th=atan(dot(n,gy),dot(n,gx));
+   float human=step(vI.w,.05); float fib=.55+.6*vn(vec3(th*7.,a*5.,vI.x))+.35*vn(vec3(th*19.,a*2.,vI.x+4.)); vec3 ic=human>.5?vec3(.42,.17,.05):mix(TEAL,CORAL,step(.5,vI.w));
+   float ir=.80, pu=mix(.33,.14,max(uGaze,uSnap*.8))*(1.+.12*sin(uT*1.7+vI.x*2.)); float iris=1.-smoothstep(ir-.05,ir,a), pup=1.-smoothstep(pu-.03,pu+.02,a), limb=smoothstep(ir-.20,ir,a)*iris;
+   float vs=1.-smoothstep(.0,.05,abs(vn(vec3(n*9.+vI.x*3.))-.5)); vec3 c=mix(vec3(.38,.30,.26),vec3(.34,.03,.05),vs*.55*smoothstep(.5,1.4,a)+smoothstep(.9,1.6,a)*.5);
+   c=mix(c,ic*fib*mix(.75,1.,smoothstep(.15,.5,a)),iris); c*=1.-.72*limb; c=mix(c,vec3(.004),pup); eR=.07; eE=ic*iris*(1.-pup)*(1.-.6*limb)*fib*(human>.5?.55:2.0)*(1.+1.3*uSnap)*uLight+c*(1.-iris)*.10*uLight; eE+=mix(TEAL,vec3(1.),.6)*uGaze*(iris*(1.-pup)*4.+.25);
+   float ly=dot(n,U),lx=dot(n,X); float o=clamp(vO,0.,1.2); float hi=mix(-.20,.62,o)-.34*lx*lx*o, lo=mix(-.18,-.66,o)+.24*lx*lx*o; float lid=max(smoothstep(hi-.03,hi+.01,ly),smoothstep(lo+.03,lo-.01,ly));
+   float ed=min(abs(ly-hi),abs(ly-lo)); vec3 lc=vec3(.17,.075,.09)*(.6+.8*vn(vec3(lx*4.,ly*26.,vI.x)))*(.45+smoothstep(0.,.14,ed)); c*=.35+.65*smoothstep(0.,.2,min(hi-ly,ly-lo)); eE*=.4+.6*smoothstep(0.,.2,min(hi-ly,ly-lo));
+   c=mix(c,lc,lid); eR=mix(eR,.38,lid); eE*=1.-lid; diffuseColor.rgb=c; }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=eR;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=eE;'); }) as THREE.MeshStandardMaterial; }
+
+/** cracked glass. uv = -1..1 on the disc, aL = (impact x, impact y, seed, missing) */
+export function lensMaterial(u: HU) { const m = new THREE.MeshStandardMaterial({ color: '#0a1412', roughness: .04, metalness: 0, transparent: true, opacity: .2, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 2.4 });
+  return patch(m, 'horrorLens', u, s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aUv; attribute vec4 aL; varying vec2 vU; varying vec4 vL; varying vec3 vR;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvU=aUv; vL=aL; vR=position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vU; varying vec4 vL; varying vec3 vR; uniform float uT,uGaze,uLight,uDis,uSnap,uWear; float gC,gE;\n${NOISE}${PAL}
+float hh(float x){return fract(sin(x*127.1)*4375.85);}
+vec2 crack(vec2 p,vec2 c,float seed){ vec2 d=p-c; float r=length(d)+1e-4,a=atan(d.y,d.x)/6.28318+.5; const float N=11.; float best=1.,sh=0.; for(int k=0;k<11;k++){ float i=float(k); float an=(i+.75*hh(i+seed))/N; float wob=.035*sin(r*9.+i*4.)+.018*sin(r*23.+i); float da=abs(fract(a-an-wob*min(r*2.,1.)+.5)-.5)*6.28318*r; float L=.28+1.35*hh(i*3.1+seed); best=min(best,da+max(0.,r-L)*2.); }
+  float s=floor(a*N); for(int k=0;k<3;k++){ float rr=(.14+.24*float(k))*(1.+.5*hh(s+float(k)*7.+seed)); float seg=step(.35,hh(s*5.+float(k)*3.+seed)); best=min(best,mix(1.,abs(r-rr-.10*(fract(a*N)-.5)*(hh(s+k0(k))-.5)*4.),seg)); } sh=hh(s+seed+floor(r*4.)); return vec2(best,sh); }`.replace('k0(k)', 'float(k)*2.'))
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${DIS}
+ { float r=length(vU); vec2 ck=crack(vU,vL.xy,vL.z); vec2 md=vU-vL.xy; float miss=step(length(md*vec2(1.,1.3))+.16*vn(vec3(md*7.,vL.z)),vL.w); if(miss>.5) discard; float w=fwidth(vU.x)*1.1; gC=(1.-smoothstep(.001+w*.2,.005+w*.8,ck.x))*(.45+.55*vn(vec3(vU*6.,vL.z)))/(1.+w*22.); gE=smoothstep(.80,1.,r); 
+   diffuseColor.a=.10+.10*ck.y+.35*gE+gC*.75+uGaze*(.42-.15*r); diffuseColor.rgb=mix(diffuseColor.rgb*(1.+ck.y),vec3(.75,.9,.88),gC*.8); }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+ { float r=min(1.,length(vU)); float sw=fbm(vec3(vU*2.2,uT*.9)); float gl=(vU.x*.8+vU.y*.6)-mix(2.2,-2.2,fract(uT*.11)*2.6); totalEmissiveRadiance+=TEAL*(gC*(.40+uWear*.5)+gE*gE*(.62+1.1*uSnap)+.014)*uLight+vec3(.7,1.,.95)*(exp(-gl*gl*60.)*.35+uSnap*uSnap*.10)*uLight; vec3 bl=mix(vec3(.55,1.,.92),vec3(1.,.62,.42),smoothstep(.35,.7,sw)); totalEmissiveRadiance+=bl*uGaze*(.35+1.1*pow(max(0.,1.-r),1.5)+sw*1.3+gC*4.+gE*1.5); }`); }) as THREE.MeshStandardMaterial; }
+
+/** manuscript pages and torn membrane. aUv = page uv, aL = (seed, kind 0 page / 1 membrane, rows, flutter) */
+export function pageMaterial(u: HU) { const m = new THREE.MeshStandardMaterial({ roughness: .85, metalness: 0, side: THREE.DoubleSide, envMapIntensity: .9 });
+  return patch(m, 'horrorPage', u, s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aUv; attribute vec4 aL; varying vec2 vU; varying vec4 vL; varying vec3 vR; uniform float uT,uFl;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvU=aUv; vL=aL; vR=position; { float v=aUv.y; float f=sin(uT*(2.2+fract(aL.x*3.3)*1.6)-v*3.2+aL.x*40.)*.6+sin(uT*5.3-v*6.+aL.x*17.)*.25; transformed+=normal*f*v*v*aL.w*(.55+uFl); }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vU; varying vec4 vL; varying vec3 vR; uniform float uT,uHeat,uGaze,uLight,uDis; vec3 pE;\n' + NOISE + PAL).replace('#include <color_fragment>', `#include <color_fragment>\n${DIS}
+ { vec3 sd=vec3(vL.x*37.,vL.x*11.,0.); if(vL.y<.5){ vec2 p=vU; float e=min(min(p.x,1.-p.x)*.9,(1.-p.y)*1.4); float tear=fbm(vec3(p*vec2(3.,5.),0.)+sd)*.34*smoothstep(.0,1.,p.y+.25)+vn(vec3(p*22.,1.)+sd)*.035; float d=e-tear+.09; if(d<0.) discard; float hole=fbm(vec3(p*3.4,4.)+sd)-.70; if(hole>0.) discard; d=min(d,-hole*.7);
+    float age=fbm(vec3(p*2.5,2.)+sd); vec3 c=mix(vec3(.62,.51,.37),vec3(.26,.16,.15),age*.9+.30*p.y)*(.50+.62*fract(vL.x*7.7)); c=mix(c,vec3(.30,.07,.07),.65*smoothstep(.55,.75,fbm(vec3(p*1.7,8.)+sd)));
+    float rows=vL.z; float ry=p.y*rows; float row=floor(ry),fy=fract(ry); float cols=26.; float word=step(.30,vn(vec3(p.x*cols,row*3.7,vL.x*90.))); float glyph=step(.36,vn(vec3(p.x*cols*4.5,ry*4.,vL.x*50.))); float ink=word*glyph*smoothstep(.22,.3,fy)*(1.-smoothstep(.66,.74,fy))*step(.13,p.x)*step(p.x,.87-.3*step(.82,hh1(row+vL.x*9.)))*step(.06,p.y); float fade=1.-smoothstep(.22,.60,fwidth(ry));
+    c=mix(c,vec3(.05,.025,.04),mix(.38*step(.13,p.x)*step(p.x,.87),ink*.92,fade)); float burn=1.-smoothstep(.0,.09,d); c*=1.-.92*burn; diffuseColor.rgb=c; float ew=fwidth(p.x)+fwidth(p.y); float em=(1.-smoothstep(.0,.018+ew*.35,d))/(1.+ew*70.); pE=CORAL*em*(.6+1.2*vn(vec3(p*9.,uT*1.4)+sd))*uLight*.9+c*vec3(.13,.085,.075)*uLight+vec3(1.,.5,.22)*ink*fade*min(uHeat,1.6)*.05; }
+   else if(vL.y>1.5){ vec2 p=vU; float e=min(min(p.x,1.-p.x)*3.,(1.-p.y)*1.3); float tear=fbm(vec3(p*vec2(9.,2.2),0.)+sd)*.62*smoothstep(.1,1.,p.y+.15)+vn(vec3(p*vec2(60.,14.),1.)+sd)*.04; if(e-tear+.12<0.) discard; if(fbm(vec3(p*vec2(8.,3.),4.)+sd)>.74-.12*p.y) discard; float wv=.75+.25*sin(p.x*700.)*sin(p.y*500.); diffuseColor.rgb=mix(vec3(.40,.13,.065),vec3(.10,.035,.035),smoothstep(.1,1.,p.y+.5*fbm(vec3(p*6.,2.))-.2))*(.55+.7*fbm(vec3(p*vec2(16.,3.),7.)))*wv; pE=vec3(0.); }
+   else { vec2 p=vU; float n=fbm(vec3(p*vec2(3.2,2.6),0.)+sd); float hole=n-mix(.66,.42,smoothstep(.35,1.,p.y)); if(hole>0.) discard; float v=1.-smoothstep(.0,.03,abs(vn(vec3(p*vec2(5.,9.),2.)+sd)-.5)); diffuseColor.rgb=mix(vec3(.10,.045,.10),vec3(.22,.06,.09),n)*(.8+.5*v); pE=mix(TEAL,CORAL,step(.5,fract(vL.x*5.)))*v*.10*uLight+CORAL*(1.-smoothstep(0.,.02,-hole))*.25*uLight; } }`.replace('hh1(row+vL.x*9.)', 'fract(sin((row+vL.x*9.)*91.7)*437.5)'))
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=pE;'); }) as THREE.MeshStandardMaterial; }

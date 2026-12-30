@@ -1,0 +1,13 @@
+/** Inertialised limbs: when an interrupted clip makes a hand or foot jump, keep it where it was and let the error die out. Works in group space, after the mixer and the model's own runtime. */
+import * as THREE from 'three'; import type { Character } from '../../kit/Character'; import { solveIK } from '../../kit/rig';
+interface Limb { bones: THREE.Bone[]; saved: THREE.Quaternion[]; end: THREE.Bone; chain: any; last: THREE.Vector3; off: THREE.Vector3; dirty: boolean }
+const p = new THREE.Vector3(), w = new THREE.Vector3(), pole = new THREE.Vector3(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), inv = new THREE.Matrix4();
+export class Smoother { on = false; private limbs: Limb[] = []; private clip = ''; private since = 9; private fresh = true;
+  constructor(private c: Character, private jump: number) { for (const n in c.rig.def.ik) { const k = c.rig.def.ik[n], b = [k.root, k.mid, k.end].map(x => c.rig.by[x]); this.limbs.push({ bones: b, saved: b.map(() => new THREE.Quaternion()), end: b[2], chain: k, last: new THREE.Vector3(), off: new THREE.Vector3(), dirty: false }); } c.onUpdate.push(dt => this.apply(dt)); }
+  reset() { this.fresh = true; this.restore(); for (const l of this.limbs) l.off.set(0, 0, 0); }
+  /** hand the bones back exactly as the mixer left them: it skips writes for values that did not change */
+  restore() { for (const l of this.limbs) if (l.dirty) { l.bones.forEach((b, i) => b.quaternion.copy(l.saved[i])); l.dirty = false; } }
+  private apply(dt: number) { if (!this.on) { this.fresh = true; return; } const c = this.c; if (c.current !== this.clip) { this.clip = c.current; this.since = 0; } this.since += dt; inv.copy(c.group.matrixWorld).invert(); const k = Math.exp(-dt * 13);
+    for (const l of this.limbs) { l.end.updateWorldMatrix(true, false); p.setFromMatrixPosition(l.end.matrixWorld).applyMatrix4(inv); if (this.fresh) { l.last.copy(p); l.off.set(0, 0, 0); continue; } l.off.multiplyScalar(k); w.copy(p).add(l.off).sub(l.last); const d = w.length(); if (this.since < .28 && d > this.jump) l.off.addScaledVector(w, -(d - this.jump * .5) / d); 
+      if (l.off.lengthSq() > 4e-4) { l.bones.forEach((b, i) => l.saved[i].copy(b.quaternion)); l.dirty = true; l.end.getWorldQuaternion(q2); p.add(l.off); w.copy(p).applyMatrix4(c.group.matrixWorld); c.group.getWorldQuaternion(q); solveIK(c.rig, l.chain, w, pole.set(l.chain.pole[0], l.chain.pole[1], l.chain.pole[2]).applyQuaternion(q), 1); l.bones[1].updateWorldMatrix(true, false); l.bones[1].getWorldQuaternion(q); l.end.quaternion.copy(q.invert().multiply(q2)); l.bones[0].updateMatrixWorld(true); } l.last.copy(p); }
+    this.fresh = false; } }

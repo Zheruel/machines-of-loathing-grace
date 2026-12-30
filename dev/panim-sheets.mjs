@@ -1,0 +1,4 @@
+// contact sheets, one browser per group, two at a time: node dev/panim-sheets.mjs n dist "rowspec,rowspec" ["rowspec,…" …] → shots/panim/s0.png s1.png … (rowspec = clip@yaw@t0@t1). EXTRA="&real=1" adds page params
+import { spawn } from 'node:child_process'; const [n, dist, ...g] = process.argv.slice(2), jobs = g.map((x, i) => [x, i]);
+const one = ([x, i]) => new Promise(ok => { let o = ''; const p = spawn('node', ['tools/shot.mjs', `/dev/panim.html?n=${n}&dist=${dist}&rows=${x}${process.env.EXTRA ?? ''}`, `shots/panim/s${i}.png`, '--w', '2000', '--h', String(310 * x.split(',').length)]); p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d); p.on('close', () => { console.log(`s${i}`, o.split('\n').filter(l => /clip |pageerror|never|TIMEOUT|TIMING/.test(l)).join(' ')); ok(); }); });
+await Promise.all([0, 1].map(async () => { while (jobs.length) await one(jobs.shift()); }));

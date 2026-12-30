@@ -1,0 +1,13 @@
+/** Physical flinch: every blow knocks the spine a little along the hit direction, a stiff spring brings it back. Added on top of whatever clip is playing and taken off again before the mixer runs. */
+import * as THREE from 'three'; import type { Character } from '../../kit/Character';
+const PARTS: [string, number, number][] = [['spine', .38, .5], ['chest', .5, .8], ['neck', .3, .3], ['head', .55, .45]]; // bone, share of the tilt, share of the twist
+const UP = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(), p = new THREE.Quaternion(), r = new THREE.Quaternion(), t = new THREE.Quaternion();
+export class Flinch { private bones: { b: THREE.Object3D; tilt: number; twist: number; saved: THREE.Quaternion }[] = []; private dirty = false; private x = 0; private z = 0; private y = 0; private vx = 0; private vz = 0; private vy = 0; private side = 1;
+  constructor(private c: Character, private size: number) { for (const [n, tilt, twist] of PARTS) { const b = c.rig.by[n]; if (b) this.bones.push({ b, tilt, twist, saved: new THREE.Quaternion() }); } c.onUpdate.push(dt => this.apply(dt)); }
+  /** dir = where the blow pushes him, k: 1 = light hit */
+  kick(dir: THREE.Vector3, k: number) { const l = Math.hypot(dir.x, dir.z); if (l < 1e-4) return; const a = k * this.size, x = dir.x / l, z = dir.z / l; this.side = -this.side; this.x += x * a * .05; this.z += z * a * .05; this.vx += x * a * 1.9; this.vz += z * a * 1.9; this.vy += this.side * a * 1.5; const m = Math.hypot(this.vx, this.vz), M = 5 * this.size; if (m > M) { this.vx *= M / m; this.vz *= M / m; } }
+  reset() { this.restore(); this.x = this.y = this.z = this.vx = this.vy = this.vz = 0; }
+  restore() { if (!this.dirty) return; for (const o of this.bones) o.b.quaternion.copy(o.saved); this.dirty = false; }
+  private apply(dt: number) { for (let left = Math.min(dt, .1); left > 1e-6;) { const h = Math.min(left, 1 / 120); left -= h; this.vx += (-150 * this.x - 13 * this.vx) * h; this.vy += (-150 * this.y - 13 * this.vy) * h; this.vz += (-150 * this.z - 13 * this.vz) * h; this.x += this.vx * h; this.y += this.vy * h; this.z += this.vz * h; }
+    const a = Math.hypot(this.x, this.z); if (a < 6e-4 && Math.abs(this.y) < 6e-4) return; if (a > 1e-6) ax.set(this.z / a, 0, -this.x / a); else ax.set(1, 0, 0);
+    for (const o of this.bones) { o.saved.copy(o.b.quaternion); o.b.parent!.getWorldQuaternion(p); r.setFromAxisAngle(ax, a * o.tilt).premultiply(t.setFromAxisAngle(UP, this.y * o.twist)); o.b.quaternion.premultiply(r.multiply(p)).premultiply(t.copy(p).invert()); } this.dirty = true; this.bones[0]?.b.updateMatrixWorld(true); } }

@@ -1,0 +1,4 @@
+// node dev/darioanim-svg.mjs out '{"c":1,"clips":["sweep"],"n":10,"yaws":[20,85]}' [out2 '{…}' …]   no browser needed
+import { rolldown } from 'rolldown'; import sharp from 'sharp'; import fs from 'fs'; import path from 'path'; import os from 'os'; import { fileURLToPath, pathToFileURL } from 'url';
+const here = path.dirname(fileURLToPath(import.meta.url)), b = await rolldown({ input: path.join(here, 'darioanim-svg.ts'), logLevel: 'silent', cwd: path.join(here, '..') }), out = path.join(os.tmpdir(), 'dsvg.' + process.pid + '.mjs'); await b.write({ file: out, format: 'esm' }); const { sheet } = await import(pathToFileURL(out).href); fs.unlinkSync(out);
+const a = process.argv.slice(2); for (let i = 0; i < a.length; i += 2) { const { c, clips, ...o } = JSON.parse(a[i + 1]); await sharp(Buffer.from(sheet(c, clips, o)), { unlimited: true }).png().toFile(path.join(here, `../shots/danim/${a[i]}.png`)); }

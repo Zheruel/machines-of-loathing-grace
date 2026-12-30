@@ -1,0 +1,4 @@
+// 8 compass directions from the follow camera, tiled. run(dirs, cols)
+export async function run(dirs = [0,45,90,135,180,225,270,315], cols = 3) { const g = window.__game, c = g.ctx; const W = innerWidth / cols | 0, H = W * innerHeight / innerWidth | 0, cv = Object.assign(document.createElement('canvas'), { width: innerWidth, height: H * Math.ceil(dirs.length / cols) }), x = cv.getContext('2d'); await g.step(1.2, false);
+  for (let i = 0; i < dirs.length; i++) { const a = dirs[i] * Math.PI / 180, s = Math.sin(a), k = Math.cos(a); for (let n = 0; n < 30; n++) { c.player.pos.set(-s * 3, 0, -k * 3); c.boss.pos.set(s * 4, 0, k * 4); g.tick(1 / 60); } x.drawImage(c.canvas, i % cols * W, (i / cols | 0) * H, W, H); x.fillStyle = '#ff6'; x.font = '15px monospace'; x.fillText('' + dirs[i], i % cols * W + 5, (i / cols | 0) * H + 16); }
+  cv.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#000;width:100%'; document.body.append(cv); }

@@ -1,0 +1,26 @@
+{
+ "name": "machines-of-loathing-grace",
+ "private": true,
+ "version": "1.0.0",
+ "type": "module",
+ "scripts": {
+  "dev": "vite --port 5199 --strictPort",
+  "build": "tsc --noEmit && vite build",
+  "check": "tsc --noEmit",
+  "web": "tsc --noEmit && vite build --outDir dist-web --emptyOutDir",
+  "release": "tsc --noEmit && vite build -c vite.single.config.ts"
+ },
+ "devDependencies": {
+  "@types/three": "^0.187.0",
+  "playwright": "^1.66.1",
+  "sharp": "^0.35.6",
+  "typescript": "^7.1.2",
+  "vite": "^8.4.6",
+  "vite-plugin-singlefile": "^2.3.4"
+ },
+ "dependencies": {
+  "postprocessing": "^6.39.6",
+  "three": "^0.187.0",
+  "three-mesh-bvh": "^0.10.1"
+ }
+}

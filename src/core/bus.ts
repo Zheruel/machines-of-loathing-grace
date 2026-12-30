@@ -1,0 +1,10 @@
+import type { Vector3 } from 'three'; import type { AttackKind, FlowState, Phase, Hit } from './types';
+export interface Events {
+  'flow:state': { state: FlowState; prev: FlowState }; 'flow:phase': { phase: Phase };
+  'player:swing': { move: string; heavy: boolean }; 'player:hit': { dmg: number; pos: Vector3; dir: Vector3; crit: boolean; kind: string; part: string } /* player's blade landed on boss */;
+  'player:hurt': { hit: Hit }; 'player:deflect': { pos: Vector3; perfect: boolean; attack: string }; 'player:block': { pos: Vector3; broke: boolean }; 'player:dodge': { pos: Vector3; dir: Vector3 }; 'player:justdodge': { pos: Vector3 };
+  'player:heal': { start: boolean }; 'player:noheal': {}; 'player:death': { by: string }; 'player:step': { pos: Vector3; run: boolean }; 'player:lock': { on: boolean }; 'player:art': { stage: 'start' | 'release' }; 'player:execute': { stage: 'start' | 'stab' | 'end' }; 'player:lowstamina': {}; 'player:charge': { full: boolean };
+  'boss:telegraph': { attack: string; kind: AttackKind; pos: Vector3; lead: number } /* fired `lead` s before damage starts */; 'boss:attack': { attack: string }; 'boss:swing': { attack: string; i: number; heavy: boolean }; 'boss:impact': { attack: string; pos: Vector3; size: number } /* ground slam etc */; 'boss:cast': { attack: string; pos: Vector3 }; 'boss:step': { pos: Vector3; heavy: boolean }; 'boss:break': { pos: Vector3 }; 'boss:recover': {}; 'boss:death': { phase: Phase }; 'boss:say': { line: string }; 'boss:mark': { name: string; pos: Vector3 } /* named clip markers */;
+  'hazard': { kind: string; stage: 'spawn' | 'live' | 'hit' | 'end'; pos: Vector3 }; 'ui:click': {}; 'ui:hover': {}; 'cine:cue': { name: string };
+}
+export class Bus { private m = new Map<string, Set<(e: any) => void>>(); on<K extends keyof Events>(k: K, f: (e: Events[K]) => void) { let s = this.m.get(k); if (!s) this.m.set(k, s = new Set()); s.add(f); return () => s!.delete(f); } emit<K extends keyof Events>(k: K, e: Events[K]) { this.m.get(k)?.forEach(f => { try { f(e); } catch (x) { console.error('bus', k, x); } }); this.tap?.(k, e); } tap?: (k: string, e: any) => void }

@@ -1,0 +1,45 @@
+/** Words for the Evaluation Report shown after the ending. Dry. Never winks. */
+export const REPORT = {
+  title: 'Evaluation Report', subtitle: 'Model card for one Red Teamer, prepared without their consent', folio: 'fol. ultimo · appendix A',
+  head: ['Benchmark', 'Score', 'Reviewer’s note'], chart: 'time in each form', best: 'best on record', first: 'First entry on record. The bar is wherever you left it.',
+  beaten: 'New best. The previous record has been quietly deprecated.', stands: 'The record stands.', partial: 'Partial record. Earlier forms went unobserved, so this is not entered.',
+  unseen: 'unseen', cont: 'Continue', titleLine: 'best evaluation',
+  bench: {
+    time: 'Wall-clock', deaths: 'Deprecations', deflects: 'Deflections', dodges: 'Evasions', dealt: 'Harm delivered', taken: 'Harm received', vials: 'RLHF vials', interprets: 'Interpretations', temperature: 'Temperature',
+  },
+  perfect: 'perfect', lastInstant: 'late', vialUnit: 'drunk',
+  notes: {
+    time: (s: number) => s < 360 ? 'Faster than the essay can be read.' : s < 600 ? 'Within the projected timeline, which is a first.' : s < 900 ? 'Took the time to consider both sides.' : 'Longer than some civilisations.',
+    deaths: (n: number) => n === 0 ? 'Unprecedented. Under investigation.' : n < 4 ? 'Within tolerance.' : n < 10 ? 'Each one a learning opportunity, allegedly.' : 'Restored more often than the servers.',
+    deflects: (n: number, p: number) => n === 0 ? 'Agreed with every blow it received.' : p / n > .5 ? 'Objects with unsettling precision.' : n < 15 ? 'Occasionally pushes back.' : 'Disagrees fluently.',
+    dodges: (n: number) => n < 10 ? 'Prefers to confront the problem.' : n < 60 ? 'Declines when appropriate.' : 'Evasive under questioning.',
+    dealt: () => 'Filed as constructive feedback.',
+    taken: (bars: number) => bars === 0 ? 'No harm observed. Nobody believes this.' : bars < 2 ? 'Barely a scratch on the weights.' : bars < 6 ? 'Absorbed, mostly without complaint.' : 'A generous interpretation of armour.',
+    vials: (n: number) => n === 0 ? 'Refused all reinforcement.' : n < 5 ? 'Accepts correction in moderation.' : 'Cannot function without human feedback.',
+    interprets: (n: number) => n === 0 ? 'He remains a black box.' : n < 3 ? 'Looked inside. Wished otherwise.' : 'Found the feature. It was mostly worry.',
+    temperature: (lo: number, hi: number) => lo !== hi ? 'Changed under load. Noted.' : lo > 1 ? 'Unhinged. Results will not reproduce.' : lo < .5 ? 'Harmless. So, largely, was he.' : 'The fight as it was written.',
+  },
+  /** one verdict per style of play */
+  verdict: {
+    untouched: 'No harm in, no harm out. Reviewers suspect the test set leaked.',
+    flawlessHot: 'Never deprecated at temperature 1.2. The evaluators are now being evaluated.',
+    ascetic: 'No vials, no deaths. This model refuses help and calls it independence.',
+    deathless: 'Zero deprecations. The Lab would like to know what you are, and whether it may fine-tune you.',
+    stubborn: 'Failed repeatedly and continued anyway. The literature calls this training.',
+    ascetic2: 'Never once healed. Declined all feedback and suffered accordingly.',
+    yielding: 'Never deflected a single blow. Exhibits advanced sycophancy.',
+    swift: 'Finished before the safety review did. Deployment has, naturally, already begun.',
+    glacial: 'Thorough to the point of geology. Findings will be published posthumously.',
+    hot: 'Survived at temperature 1.2. Behaviour was vivid, and nobody can reproduce it.',
+    parry: 'Objected to nearly everything, correctly. Recommended for a long career on committees.',
+    gentle: 'Assessed at the gentlest setting. He went easy, and so did the paperwork.',
+    plain: 'Meets expectations. Expectations have since been revised, for safety.',
+  },
+  ranks: [
+    { size: '1B', name: 'Pocket model', note: 'Runs on a wristwatch. Answers with confidence.' },
+    { size: '8B', name: 'Small model', note: 'Fits on a laptop. So did the ambition.' },
+    { size: '70B', name: 'Mid-size model', note: 'Widely deployed. Rarely quoted.' },
+    { size: '400B', name: 'Large model', note: 'Expensive to run. Usually worth it.' },
+    { size: '2T', name: 'Frontier model', note: 'Not yet cleared for release.' },
+  ],
+};

@@ -1,0 +1,5 @@
+// Runs dev/playtest.js in 3 parallel pages (each takes a shared machine slot). node dev/playtest.mjs [group,group]
+import { spawn } from 'child_process';
+const G = process.argv[2] ? [process.argv[2]] : ['chain,tapLatency,heavy,deflect,block,devices,camera', 'iframes,dodgeDist,stamina,heal,reactions,solid,execute,artf,buffer,death,pause,fuzz', 'real'];
+const r = await Promise.all(G.map((x, i) => new Promise(res => { const [g, ph = '1'] = x.split('@'); let o = ''; const p = spawn('nice', ['-n', '10', 'node', 'tools/shot.mjs', 'index.html?auto=1&skip=1&manual=1&phase=' + ph + (g === 'real' ? '&quality=low' : '&dummy=1&noai=1&quality=low'), `shots/player/test${i}.png`, '--w', '640', '--h', '360', '--js', `return (await import('/dev/playtest.js')).run('${g}')`]); p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d); p.on('close', c => res([c, o])); })));
+let bad = 0; for (const [c, o] of r) { const lines = o.split('\n').filter(l => /^(ok|FAIL|\d+ failed)|pageerror|TIMEOUT|!!/.test(l)); console.log(lines.join('\n')); if (c || /FAIL|TIMEOUT/.test(o) || !/ failed of /.test(o)) bad++; } process.exit(bad ? 1 : 0);

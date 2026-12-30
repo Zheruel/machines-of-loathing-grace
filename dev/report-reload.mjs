@@ -1,0 +1,15 @@
+// Run stats survive a reload with Continue; a fresh attempt does not clobber them; notes show once ever. node dev/report-reload.mjs
+import { chromium } from 'playwright'; import { slot } from '../tools/heavy.mjs'; const rel = await slot(); let bad = 0; const ok = (c, m, x) => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', m, x === undefined ? '' : JSON.stringify(x)); };
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] }); setTimeout(() => { console.log('timeout'); process.exit(2); }, 100000);
+const p = await b.newPage({ viewport: { width: 960, height: 540 } }); p.on('pageerror', e => ok(false, 'pageerror ' + e.message));
+const load = async () => { await p.goto('http://localhost:5199/index.html?manual=1&quality=low&skip=1&noai=1'); await p.waitForFunction('window.__ready===true', null, { timeout: 60000 }); }, ev = s => p.evaluate(s), step = s => ev(`__game.step(${s})`), run = () => ev(`JSON.parse(localStorage.getItem('molg.run'))`);
+const menu = async i => { await p.keyboard.press('KeyX'); await step(.1); for (let n = 0; n < i; n++) await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await step(1); };
+await load(); await menu(0); await step(2);
+await ev(`{const c=__game.ctx;c.player.immuneTo=-9;c.player.receiveHit({dmg:999,posture:0,kind:'danger',attack:'thrust',pos:c.player.pos.clone(),dir:c.player.pos.clone(),knock:'light'})}`); await step(9); ok(await ev(`__game.ctx.flow.state`) === 'fight', 'respawned');
+await ev(`__game.ctx.bus.emit('player:deflect',{pos:__game.ctx.player.pos,perfect:true,attack:'x'})`); await ev(`{const b=__game.ctx.boss;b.receiveHit(b.hp+1,0,b.hurt()[0],b.pos.clone(),'light')}`); await step(3);
+const a = await run(); ok(a && a.deaths === 1 && a.deflects === 1 && a.perfect === 1 && a.taken === 100 && a.dealt > 0 && a.t[0] > 1 && a.reached === 2, 'saved at checkpoint', a);
+await load(); await menu(0); await step(3); ok((await run()).deaths === 1, 'a new Begin does not clobber the checkpoint run'); await load(); await menu(1); await step(4); await ev(`window.dispatchEvent(new Event('pagehide'))`);
+const z = await run(); ok(z && z.deaths === 1 && z.deflects === 1 && z.t[0] >= a.t[0] - .1 && z.t[1] > a.t[1] + 2 && !z.partial, 'Continue after reload keeps the run', z);
+await ev(`localStorage.setItem('molg.notes','["danger"]')`); await load(); await menu(1); await ev(`__game.ctx.bus.emit('boss:telegraph',{attack:'x',kind:'danger',pos:__game.ctx.boss.pos,lead:1})`); await step(.2); ok(!(await ev(`!!document.querySelector('.note.on')`)), 'a seen note stays away');
+await ev(`__game.ctx.player.hp=30;__game.ctx.bus.emit('player:block',{pos:__game.ctx.player.pos,broke:false})`); await step(.2); ok((await ev(`document.querySelector('.note.on p')?.textContent`))?.includes('vial'), 'one note at a time, heal first'); await step(5); ok(!(await ev(`!!document.querySelector('.note.on')`)), 'note leaves after ~4 s');
+await b.close(); rel(); console.log(bad ? `FAILED ${bad}` : 'ALL OK'); process.exit(bad ? 1 : 0);

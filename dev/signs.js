@@ -1,0 +1,4 @@
+// floor warnings against the arena light. run([[attack, seconds]...])
+export async function run(list, cols = 3) { const g = window.__game, c = g.ctx; const W = innerWidth / cols | 0, H = W * innerHeight / innerWidth | 0, cv = Object.assign(document.createElement('canvas'), { width: innerWidth, height: H * Math.ceil(list.length * 2 / cols) }), x = cv.getContext('2d'); c.player.god = true; await g.step(1, false); let n = 0;
+  for (const [id, t] of list) { c.player.pos.set(6, 0, 4); (c.boss.ai ?? c.boss).force(id); let s = 0; for (const u of [t * .5, t]) { await g.step(u - s, false); s = u; for (let k = 0; k < 5; k++) g.tick(1 / 60); x.drawImage(c.canvas, n % cols * W, (n / cols | 0) * H, W, H); x.fillStyle = '#ff6'; x.font = '15px monospace'; x.fillText(id + ' ' + u, n % cols * W + 5, (n / cols | 0) * H + 16); n++; } await g.step(3, false); }
+  cv.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#000;width:100%'; document.body.append(cv); }

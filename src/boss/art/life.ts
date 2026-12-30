@@ -1,0 +1,5 @@
+/** Automatic blinking and tiny eye darts, layered over whatever the clip does. */
+import * as THREE from 'three'; import type { Character } from '../../kit/Character';
+export function faceLife(c: Character) { const e = new THREE.Euler(), q = new THREE.Quaternion(), b = c.rig.by; let t = 0, next = 2.1, blink = -1, dx = 0, dy = 0, sac = 0; const spin = (n: string, x: number, y: number) => b[n].quaternion.multiply(q.setFromEuler(e.set(x, y, 0)));
+  c.onUpdate.push(dt => { t += dt; if (t > next) { blink = 0; next = t + 1.6 + (Math.sin(t * 91.7) * .5 + .5) * 3.6; } if (t > sac) { sac = t + .5 + (Math.sin(t * 37.1) * .5 + .5) * 1.8; dx = Math.sin(t * 53) * .05; dy = Math.sin(t * 71) * .09; } let k = 0; if (blink >= 0) { blink += dt; k = blink < .07 ? blink / .07 : blink < .11 ? 1 : 1 - (blink - .11) / .12; if (k <= 0) { k = 0; blink = -1; } } if (!c.action) for (const n of ['eyeL', 'eyeR', 'lidL', 'lidR']) b[n].quaternion.identity();
+    for (const s of ['L', 'R']) { spin('eye' + s, dx, dy); if (k > 0) spin('lid' + s, k * .82, 0); } }); }

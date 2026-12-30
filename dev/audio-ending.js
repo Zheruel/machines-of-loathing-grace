@@ -1,0 +1,23 @@
+const game=window.__game,c=game.ctx, starts=[],stops=[],events=[];
+const original=AudioBufferSourceNode.prototype.start,originalStop=AudioBufferSourceNode.prototype.stop;
+AudioBufferSourceNode.prototype.start=function(...args) {
+  starts.push({s:this,d:this.buffer.duration,at:args[1],len:args[2]});return original.apply(this,args);
+};
+AudioBufferSourceNode.prototype.stop=function(...args) {stops.push(this);return originalStop.apply(this,args);};
+c.bus.on('cine:cue',({name})=>events.push(name));
+c.audio.unlock();game.set('ending');c.audio.music('none',.01);
+const end=c.cine.ending();
+await game.step(.2);
+c.cine.skip();
+await game.step(2.1);
+const tr=starts.find(x=>x.d===64);
+const check={events,choice:!!document.querySelector('.choice'),music:!!tr,wide:starts.some(x=>x.len===1.4),choiceSound:starts.some(x=>x.len===.76)};
+const before=starts.length;
+c.cine.skip(true);
+await end; c.ui.report();
+await game.step(.12);
+check.report=!!document.querySelector('.report');
+check.paper=starts.slice(before).some(x=>x.len===.72);
+check.musicContinued=!!tr&&!stops.includes(tr.s);
+if(!check.choice||!check.wide||!check.choiceSound||!check.report||!check.paper||!check.musicContinued) console.error('ending check failed');
+return check;

@@ -1,0 +1,109 @@
+/** Things only the cinematics need: foreground candles, the desk lamp, the manuscript, loose drafts, one light, and the Aisle (epilogue set, self-lit, far away from the arena). */
+import * as THREE from 'three'; import type { Ctx } from '../core/types'; import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+const rnd = (() => { let s = 77; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; })(), rr = (a: number, b: number) => a + (b - a) * rnd();
+const HASH = `float h1(float n){return fract(sin(n*127.1)*43758.5453);} float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}`;
+const paint = (g: THREE.BufferGeometry, hex: string, f?: (x: number, y: number, z: number) => number) => { const c = new THREE.Color(hex), p = g.attributes.position, a = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const k = f?.(p.getX(i), p.getY(i), p.getZ(i)) ?? 1; a.set([c.r * k, c.g * k, c.b * k], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (!g.index) g.setIndex([...Array(p.count).keys()]); return g; };
+const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, ...o });
+
+/** wax candles with procedural flames */
+function candles(list: [number, number, number, number][] /* x z height radius */, time: { value: number }) {
+  const g = new THREE.Group(), wax: THREE.BufferGeometry[] = [], n = list.length;
+  for (const [x, z, h, r] of list) { const pr = [new THREE.Vector2(r * 1.5, 0), new THREE.Vector2(r * 1.25, .012), new THREE.Vector2(r * 1.02, .05), new THREE.Vector2(r, h * .6), new THREE.Vector2(r * 1.04, h * .94), new THREE.Vector2(r * .92, h), new THREE.Vector2(r * .55, h - .015), new THREE.Vector2(0, h - .02)]; const l = new THREE.LatheGeometry(pr, 14); const p = l.attributes.position; const a = rnd() * 6; for (let i = 0; i < p.count; i++) { const y = p.getY(i), th = Math.atan2(p.getZ(i), p.getX(i)), d = 1 + .1 * Math.sin(th * 3 + a) + .06 * Math.sin(th * 7 + y * 9); p.setX(i, p.getX(i) * d + x); p.setZ(i, p.getZ(i) * d + z); if (y > h * .9) p.setY(i, y + .02 * Math.sin(th * 2 + a)); } l.computeVertexNormals(); wax.push(paint(l, '#d9b88a', (_, y) => .35 + .9 * Math.pow(Math.min(1, y / h), 2)));
+    const w = new THREE.CylinderGeometry(.004, .005, .04, 5); w.translate(x, h, z); w.deleteAttribute('uv'); l.deleteAttribute('uv'); wax.push(paint(w, '#1a120c')); }
+  const m = std({ roughness: .55, emissive: '#ff8a3a', emissiveIntensity: .16 }); const body = new THREE.Mesh(mergeGeometries(wax)!, m); body.castShadow = true; g.add(body);
+  const q = new THREE.InstancedBufferGeometry(); const pl = new THREE.PlaneGeometry(1, 1); q.index = pl.index; q.setAttribute('position', pl.attributes.position); q.setAttribute('uv', pl.attributes.uv); const o = new Float32Array(n * 4); list.forEach(([x, z, h, r], i) => o.set([x, h, z, r * 22 * rr(.9, 1.15)], i * 4)); q.setAttribute('aO', new THREE.InstancedBufferAttribute(o, 4)); q.instanceCount = n;
+  const fm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: time }, vertexShader: `attribute vec4 aO; uniform float uTime; varying vec2 vU; varying float vS; ${HASH} void main(){ vU=uv; vS=h1(aO.x*7.+aO.z); vec4 c=modelViewMatrix*vec4(aO.xyz,1.); float k=aO.w*.13; c.xy+=vec2(position.x*k,(position.y+.32)*k*1.7); gl_Position=projectionMatrix*c; }`,
+    fragmentShader: `varying vec2 vU; varying float vS; uniform float uTime; void main(){ vec2 p=vU*2.-1.; float t=uTime*(2.2+vS)+vS*30.; p.x+=(sin(t*2.1)*.06+sin(t*3.7+1.)*.04)*(p.y+1.); float y=(p.y+.62)/1.25; float w=.34*pow(max(y,0.),.45)*(1.-smoothstep(.1,1.,y))*1.25; float d=abs(p.x)/max(w,.001); float a=smoothstep(1.,.35,d)*step(0.,y)*step(y,1.); vec3 c=mix(vec3(2.2,.72,.12),vec3(3.2,2.1,.95),smoothstep(.9,.0,d)); c=mix(c,vec3(.25,.5,2.),smoothstep(.22,.0,y)*.7); float gl=exp(-dot(p,p)*3.2)*.10; gl_FragColor=vec4(c*a*(.85+.15*sin(t*5.))+vec3(1.,.42,.12)*gl,1.); 
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}` });
+  const f = new THREE.Mesh(q, fm); f.frustumCulled = false; g.add(f); return g;
+}
+
+/** the halo, after all */
+function lamp() {
+  const g = new THREE.Group(), parts: THREE.BufferGeometry[] = []; const add = (x: THREE.BufferGeometry, c: string) => { x.deleteAttribute('uv'); parts.push(paint(x.index ? x : x, c)); };
+  const rod = (a: THREE.Vector3, b: THREE.Vector3, r: number) => { const c = new THREE.CylinderGeometry(r, r, a.distanceTo(b), 8); c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())); c.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); return c; };
+  const base = new THREE.LatheGeometry([[0, 0], [.13, 0], [.135, .012], [.12, .03], [.03, .042], [.018, .07], [0, .075]].map(p => new THREE.Vector2(p[0], p[1])), 28); add(base, '#7d5a2c');
+  const J = [new THREE.Vector3(0, .06, 0), new THREE.Vector3(-.13, .44, 0), new THREE.Vector3(.12, .78, 0)]; for (const o of [-.014, .014]) { const d = new THREE.Vector3(0, 0, o); add(rod(J[0].clone().add(d), J[1].clone().add(d), .006), '#8a6a36'); add(rod(J[1].clone().add(d), J[2].clone().add(d), .006), '#8a6a36'); }
+  for (const j of J) { const s = new THREE.SphereGeometry(.021, 10, 8); s.translate(j.x, j.y, j.z); add(s, '#5c4320'); }
+  const m = std({ metalness: .85, roughness: .32 }); const body = new THREE.Mesh(mergeGeometries(parts)!, m); body.castShadow = true; g.add(body);
+  const head = new THREE.Group(); head.position.copy(J[2]); head.rotation.z = .55; g.add(head); const shade = new THREE.LatheGeometry([[.028, .06], [.036, .03], [.05, 0], [.115, -.11], [.122, -.118], [.116, -.118], [.048, -.01], [.02, .02]].map(p => new THREE.Vector2(p[0], p[1])), 32); shade.deleteAttribute('uv'); head.add(new THREE.Mesh(paint(shade, '#b98a3e'), std({ metalness: .8, roughness: .3, side: THREE.DoubleSide, emissive: '#ff9a40', emissiveIntensity: .08 })));
+  // the ring that used to be a halo
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(.15, .006, 8, 48), new THREE.MeshStandardMaterial({ color: '#e0b050', metalness: 1, roughness: .25, emissive: '#ffb050', emissiveIntensity: .7 })); ring.rotation.x = Math.PI / 2; ring.position.y = -.07; head.add(ring);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(.038, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.6, 2.6) })); bulb.position.y = -.07; head.add(bulb);
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(.1, .62, 1.0, 40, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: {}, vertexShader: 'varying float vY; varying vec3 vN,vV; void main(){ vY=uv.y; vN=normalize(normalMatrix*normal); vec4 p=modelViewMatrix*vec4(position,1.); vV=normalize(-p.xyz); gl_Position=projectionMatrix*p; }', fragmentShader: 'varying float vY; varying vec3 vN,vV; void main(){ float f=pow(abs(dot(normalize(vN),normalize(vV))),1.8); gl_FragColor=vec4(vec3(1.,.62,.28)*f*pow(vY,1.7)*.16,1.); }' })); cone.position.y = -.6; head.add(cone);
+  return g;
+}
+
+/** his book: a thick, slightly crooked stack tied with cord. Origin = centre of the bottom edge plane. */
+function manuscript() {
+  const parts: THREE.BufferGeometry[] = [], add = (x: THREE.BufferGeometry, c: string, f?: any) => { x.deleteAttribute('uv'); parts.push(paint(x, c, f)); };
+  for (let i = 0; i < 26; i++) { const b = new THREE.BoxGeometry(.225 + rr(-.004, .004), .0042, .31 + rr(-.004, .004)); b.rotateY(rr(-.05, .05)); b.translate(rr(-.004, .004), i * .0048, rr(-.004, .004)); add(b, i % 5 === 0 ? '#c9b083' : '#eadfc6'); }
+  for (const [w, d, ry] of [[.236, .012, 0], [.012, .322, 0]] as const) { const b = new THREE.BoxGeometry(w, .132, d); b.rotateY(ry); b.translate(0, .061, 0); add(b, '#7c2320'); } for (let i = 0; i < 2; i++) { const t = new THREE.TorusGeometry(.024, .005, 6, 16); t.scale(1, .6, 1); t.rotateX(Math.PI / 2 + .3); t.rotateY(i * 2.4); t.translate(i ? -.022 : .022, .137, .006); add(t, '#8c2a25'); }
+  // lines of ink on the top sheet
+  for (let k = 0; k < 17; k++) { const l = k === 0 ? .1 : rr(.12, .175); for (const s of [0]) { const b = new THREE.BoxGeometry(l, .0008, k === 0 ? .007 : .0035); b.translate(s + (k === 0 ? 0 : (l - .175) / 2), .1235, -.125 + k * .0152); add(b, '#3a2a22'); } }
+  const m = new THREE.Mesh(mergeGeometries(parts)!, std({ roughness: .9, emissive: '#ffe2b0', emissiveIntensity: .05 })); m.castShadow = true; return m;
+}
+
+/** drafts on the floor */
+function drafts() { const n = 70, pg = new THREE.PlaneGeometry(.21, .297, 3, 4); pg.rotateX(-Math.PI / 2); const p = pg.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, .012 * Math.sin(p.getX(i) * 11 + p.getZ(i) * 9) + .014); pg.computeVertexNormals();
+  const m = new THREE.MeshStandardMaterial({ color: '#cbbf9f', roughness: .95, side: THREE.DoubleSide }); m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPg;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPg=uv;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vPg; ${HASH}`).replace('#include <color_fragment>', '#include <color_fragment>\n{ float r=floor(vPg.y*24.); float on=step(.45,fract(vPg.y*24.))*step(.1,vPg.x)*step(vPg.x,.72+.18*h1(r))*step(2.,r)*step(r,21.); float w=step(.18,h2(vec2(floor(vPg.x*22.),r))); diffuseColor.rgb*=1.-.6*on*w; }'); }; m.customProgramCacheKey = () => 'cinepage';
+  const q = new THREE.InstancedMesh(pg, m, n), M = new THREE.Matrix4(); for (let i = 0; i < n; i++) { const a = rnd() * 6.283, r = .75 + 3.6 * Math.pow(rnd(), 1.4); M.compose(new THREE.Vector3(Math.sin(a) * r, .002 + i * .0004, Math.cos(a) * r), new THREE.Quaternion().setFromEuler(new THREE.Euler(rr(-.05, .05), rnd() * 6.283, rr(-.06, .06))), new THREE.Vector3(1, 1, 1)); q.setMatrixAt(i, M); } q.receiveShadow = true; q.frustumCulled = false; return q; }
+
+/** a very large pair of glasses, drawn in light: how the Seventh Model first shows itself. Unit = lens radius 1 */
+function specs(time: { value: number }) { const u = { uTime: time, uA: { value: 0 }, uC: { value: new THREE.Color(1.5, .45, 3.2) }, uF: { value: 1 } }; const parts: THREE.BufferGeometry[] = []; for (const s of [-1, 1]) { const t = new THREE.TorusGeometry(1, .035, 8, 72); t.translate(s * 1.3, 0, 0); parts.push(t); const d = new THREE.CircleGeometry(.97, 48); d.translate(s * 1.3, 0, -.02); const uv = d.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + 10, uv.getY(i)); parts.push(d); } const b = new THREE.TorusGeometry(.34, .03, 6, 20, Math.PI); b.translate(0, .08, 0); parts.push(b);
+  const m = new THREE.Mesh(mergeGeometries(parts)!, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: u, vertexShader: 'varying vec2 vU; varying vec3 vP; void main(){ vU=uv; vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `varying vec2 vU; varying vec3 vP; uniform float uTime,uA,uF; uniform vec3 uC; ${HASH} void main(){ if(vU.x>5.){ vec2 p=vU-vec2(10.5,.5); float r=length(p)*2.; float a=atan(p.y,p.x); float ir=.5+.5*sin(a*36.+sin(r*18.-uTime*1.4)*2.); float k=smoothstep(.25,.5,r)*smoothstep(1.,.55,r)*ir*.22+exp(-pow((r-.97)*9.,2.))*.35; gl_FragColor=vec4(uC*k*uA*uF,1.); } else { float f=.8+.2*sin(uTime*3.+vP.x*4.+vP.y*3.); gl_FragColor=vec4(uC*1.5*f*uA,1.); } }` })); m.frustumCulled = false; return { m, a: u.uA, fill: u.uF }; }
+
+/** THE AISLE: the epilogue set. A corridor of racks with pointed ribs, polished floor and one door. All light is computed in the shader from uFront (how far the lights have travelled), uAlive, uDoor. */
+export interface AisleU { [k: string]: { value: any }; uTime: { value: number }; uFront: { value: number }; uAlive: { value: number }; uDoor: { value: number }; uLamp: { value: THREE.Vector3 }; uLampI: { value: number }; uWarm: { value: number }; uRip: { value: number } }
+export const AISLE = new THREE.Vector3(420, 220, 0), HALF = 2.7, PITCH = 1.7, ROWS = 20;
+function aisle(time: { value: number }) {
+  const u: AisleU = { uTime: time, uFront: { value: 0 }, uAlive: { value: 0 }, uDoor: { value: 0 }, uLamp: { value: new THREE.Vector3() }, uLampI: { value: 1 }, uWarm: { value: 1 }, uRip: { value: -99 } };
+  const L = (ROWS * PITCH).toFixed(2), COMMON = `#define ORG vec3(${AISLE.toArray().map(v => v.toFixed(1)).join(',')})
+uniform float uTime,uFront,uAlive,uDoor,uLampI,uWarm,uRip; uniform vec3 uLamp; varying vec3 vP,vNn; ${HASH}
+float rowOn(float row){ return smoothstep(0.,1.3,uFront-row); }
+/* light coming off a rack face at (y,z); s=side */
+vec3 rack(float s,float y,float z,float soft){ float row=floor(z/${PITCH.toFixed(2)}),fz=fract(z/${PITCH.toFixed(2)}); float on=rowOn(row+h1(row*3.+s)*.35); float inr=smoothstep(.06,.1,fz)*smoothstep(.94,.9,fz)*smoothstep(.2,.3,y)*smoothstep(5.2,5.0,y); float unit=floor(y/.235),fy=fract(y/.235);
+ vec2 cell=vec2(floor(fz*22.),unit); float r=h2(cell+vec2(row*31.+s*7.,s*13.)); float bl=.55+.45*sin(uTime*(1.5+r*7.)+r*50.); bl=mix(bl,step(.5,fract(uTime*(.4+r)+r*9.)),step(.7,r)); vec2 q=vec2(fract(fz*22.)-.5,fy-.5); float dotm=smoothstep(.36+soft,.1,length(q*vec2(.8,1.5)))*step(.5,r)*step(cell.x,9.)*step(1.,cell.x);
+ float bar=smoothstep(.12+soft*.4,.03,abs(fy-.5))*step(11.,cell.x)*step(cell.x,19.)*step(.34,h1(unit*3.7+row*5.+s)); float load=step((cell.x-11.)/8.,.25+.7*(.5+.5*sin(uTime*(.5+h1(unit+row))+unit*2.)));
+ vec3 warm=mix(vec3(1.,.44,.13),vec3(1.,.78,.45),h1(unit+row*9.+s)); vec3 cool=mix(vec3(.12,.75,.68),vec3(.8,.25,.18),step(.86,r)); vec3 c=mix(cool,warm,uWarm); float rip=exp(-pow((z-uRip)*.8,2.)); vec3 e=c*(dotm*bl*5.5+bar*load*2.1)*(1.+5.*rip); e*=on*uAlive; e+=c*.075*on*uAlive*(1.+7.*rip)*(.5+.5*smoothstep(5.2,.2,y)); return e*inr; }
+float lampAt(vec3 p,vec3 n){ vec3 l=uLamp-p; float d=dot(l,l); return uLampI*max(dot(normalize(l),n),0.)/(1.+d*.9); }
+/* soft pool from the lit rows on both sides */
+float pool(float z){ float a=0.; for(int i=-2;i<=2;i++){ float r=floor(z/${PITCH.toFixed(2)})+float(i); a+=rowOn(r)*exp(-pow((z/${PITCH.toFixed(2)}-r-.5)*.62,2.))*step(0.,r)*step(r,${(ROWS - 1).toFixed(1)}); } return a*uAlive; }
+vec3 doorL(vec3 p,vec3 n){ vec3 l=vec3(0.,1.7,${L})-p; float d=length(l); return vec3(1.,.86,.66)*uDoor*max(dot(l/d,n)*.7+.3,0.)*13./(3.+d*d*.32); }
+vec3 surf(vec3 p,vec3 n,vec3 alb){ vec3 w=mix(vec3(.2,.55,.5),vec3(1.,.55,.24),uWarm); return alb*(vec3(.012,.013,.02)+w*pool(p.z)*.85*(.55+.45*smoothstep(6.,0.,p.y))+vec3(1.,.6,.28)*lampAt(p,n)*2.2+doorL(p,n)); }
+vec3 fogit(vec3 c,vec3 p){ float d=length(p-cameraPosition+ORG); vec3 f=vec3(.012,.013,.022)+vec3(.9,.68,.42)*uDoor*.16*smoothstep(0.,${L},p.z); return mix(f,c,exp(-d*.032)); }
+`, VS = `varying vec3 vP,vNn; void main(){ vec4 p=vec4(position,1.); vec3 n=normal;\n#ifdef USE_INSTANCING\n p=instanceMatrix*p; n=mat3(instanceMatrix)*n;\n#endif\n vP=p.xyz; vNn=normalize(n); gl_Position=projectionMatrix*modelViewMatrix*p; }`, END = `\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`;
+  const mat = (fs: string, o: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({ uniforms: u as any, vertexShader: VS, fragmentShader: COMMON + fs + END, ...o });
+  const g = new THREE.Group(); g.position.copy(AISLE); const len = ROWS * PITCH;
+  // rack bodies with real depth: posts and a recessed face
+  const face = new THREE.PlaneGeometry(len, 5.6); const faces: THREE.BufferGeometry[] = []; for (const s of [-1, 1]) { const f = face.clone(); f.rotateY(-s * Math.PI / 2); f.translate(s * (HALF + .1), 2.8, len / 2); faces.push(f); }
+  g.add(new THREE.Mesh(mergeGeometries(faces)!, mat(`void main(){ float s=sign(vP.x); float fz=fract(vP.z/${PITCH.toFixed(2)}),fy=fract(vP.y/.235); float gr=smoothstep(.0,.06,fy)*smoothstep(1.,.94,fy); float vent=.7+.3*step(.5,fract(vP.z*30.))*step(.55,h1(floor(vP.y/.235)*1.7+floor(vP.z/${PITCH.toFixed(2)}))); vec3 a=vec3(.05,.052,.062)*(.35+.65*gr)*vent*(.6+.6*h1(floor(vP.y/.235)+floor(vP.z/${PITCH.toFixed(2)})*17.)); vec3 c=surf(vP,vNn,a)+rack(s,vP.y,vP.z,0.); gl_FragColor=vec4(fogit(c,vP),1.);`)));
+  const post = new THREE.InstancedMesh(new THREE.BoxGeometry(.34, 5.7, .17), mat(`void main(){ vec3 a=vec3(.13,.125,.14)*(.86+.2*h2(floor(vec2(vP.y*1.24,vP.z*.59+sign(vP.x)*7.)))); a*=.5+.5*smoothstep(0.,.03,abs(fract(vP.y*1.24)-.5)*.8); vec3 c=surf(vP,vNn,a); gl_FragColor=vec4(fogit(c,vP),1.);`), (ROWS + 1) * 2); const M = new THREE.Matrix4(); for (let i = 0; i <= ROWS; i++) for (const s of [0, 1]) post.setMatrixAt(i * 2 + s, M.makeTranslation((s ? 1 : -1) * (HALF + .02), 2.85, i * PITCH)); post.frustumCulled = false; g.add(post);
+  // pointed ribs every second bay
+  const sh = new THREE.Shape(), arc = (r: number, top: number) => Array.from({ length: 25 }, (_, i) => { const t = i / 12 - 1; return new THREE.Vector2(t * r, 5.55 + top * Math.pow(1 - Math.pow(Math.abs(t), 1.8), .6)); }); sh.setFromPoints([...arc(HALF + .1, 2.9), ...arc(HALF - .24, 2.5).reverse()]); const rib = new THREE.ExtrudeGeometry(sh, { depth: .26, bevelEnabled: true, bevelSize: .035, bevelThickness: .035, bevelSegments: 1, steps: 1 }); rib.translate(0, 0, -.13);
+  const ribs = new THREE.InstancedMesh(rib, post.material, ROWS + 1); for (let i = 0; i <= ROWS; i++) ribs.setMatrixAt(i, M.makeTranslation(0, 0, i * PITCH)); ribs.frustumCulled = false; g.add(ribs);
+  // vault web, near wall
+  const web = new THREE.PlaneGeometry(1, len, 24, 1); { const p = web.attributes.position; for (let i = 0; i < p.count; i++) { const t = p.getX(i) * 2, z = p.getY(i) + len / 2; p.setXYZ(i, t * (HALF + .15), 5.55 + 2.95 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(t), 1.8)), .6), z); } web.computeVertexNormals(); } g.add(new THREE.Mesh(web, mat(`void main(){ vec3 n=normalize(vNn); if(n.y>0.) n=-n; vec3 a=vec3(.085,.083,.095)*(.75+.4*h2(floor(vP.xz*vec2(2.,2.6)))); gl_FragColor=vec4(fogit(surf(vP,n,a),vP),1.);`, { side: THREE.DoubleSide })));
+  const near = new THREE.PlaneGeometry(9, 9); near.translate(0, 4.5, -.4); g.add(new THREE.Mesh(near, mat(`void main(){ gl_FragColor=vec4(.004,.004,.007,1.);`, { side: THREE.DoubleSide })));
+  // far wall and its door: a pointed doorway that opens on morning
+  const wall = new THREE.PlaneGeometry(9, 9); wall.rotateY(Math.PI); wall.translate(0, 4.5, len); g.add(new THREE.Mesh(wall, mat(`
+float arch(vec2 p,float w,float h){ float y=p.y-h; float r=w*1.7; float k=length(vec2(abs(p.x)+r-w,max(y,0.)))-r; return y>0.?k:abs(p.x)-w; }
+void main(){ vec2 p=vP.xy; float d=arch(p,1.05,2.3); float open=uDoor; float gap=abs(p.x)-1.05*smoothstep(0.,1.,open); float hole=smoothstep(.01,-.01,max(d,gap)); vec3 a=vec3(.13,.125,.14)*(.7+.4*h2(floor(p*vec2(1.7,2.1)+vec2(mod(floor(p.y*2.1),2.)*.5,0.)))); a*=.4+.6*smoothstep(.0,.1,abs(d-.12)); vec3 c=surf(vP,vec3(0.,0.,-1.),a); if(d<0.) c=vec3(.03,.026,.022)*(.6+.4*step(.1,fract(p.x*4.)));
+ float hz=smoothstep(.2,2.9,p.y); vec3 sky=mix(vec3(5.,3.3,1.7),vec3(1.5,2.1,3.3),hz); sky=mix(sky,vec3(6.,5.2,4.),exp(-dot(p-vec2(.25,1.05),p-vec2(.25,1.05))*3.5)); sky=mix(sky,vec3(.35,.33,.3),smoothstep(.30,.26,p.y+.05*sin(p.x*5.)+.03*sin(p.x*13.))); c=mix(c,sky,hole*step(.001,open)); c+=vec3(1.,.7,.4)*open*.5*exp(-max(max(d,gap),0.)*2.2); gl_FragColor=vec4(mix(fogit(c,vP),c,hole),1.);`)));
+  // polished floor: the reflection is traced against the same racks
+  const fl = new THREE.PlaneGeometry(6.4, len + 2); fl.rotateX(-Math.PI / 2); fl.translate(0, 0, len / 2); g.add(new THREE.Mesh(fl, mat(`
+void main(){ vec3 cam=cameraPosition-ORG; vec3 v=normalize(vP-cam); vec2 t=abs(fract(vP.xz*vec2(1.25,1.18))-.5); float jn=smoothstep(.485,.497,max(t.x,t.y)); vec2 id=floor(vP.xz*vec2(1.25,1.18)); vec3 n=normalize(vec3((h2(id)-.5)*.014,1.,(h2(id+9.)-.5)*.014)); vec3 r=reflect(v,n); float s=sign(r.x); float tt=(s*(${HALF}+.1)-vP.x)/r.x; float tz=(${L}-vP.z)/max(r.z,1e-4); vec3 c=surf(vP,vec3(0.,1.,0.),vec3(.05,.048,.052)*(1.-.6*jn)); float fr=.12+.88*pow(1.-max(-v.y,0.),4.); vec3 e=vec3(0.);
+ if(r.z>0.&&tz<tt){ vec3 q=vP+r*tz; vec2 p=q.xy; float w=1.05*uDoor; float m=smoothstep(w+.2,w-.1,abs(p.x))*smoothstep(3.6,2.6,p.y); e=mix(vec3(4.5,3.2,1.9),vec3(1.5,2.,3.),smoothstep(.2,2.8,p.y))*m*uDoor; } else { vec3 q=vP+r*tt; e=rack(s,q.y,q.z,.25)*.8; }
+ c+=e*fr*(1.-.7*jn)*exp(-min(tt,tz)*.05); gl_FragColor=vec4(fogit(c,vP),1.);`)));
+  g.traverse(o => { o.frustumCulled = false; }); return { g, u };
+}
+
+export interface Props { time: { value: number }; root: THREE.Group; fore: THREE.Group; lamp: THREE.Group; book: THREE.Mesh; drafts: THREE.Object3D; aisle: THREE.Group; au: AisleU; light: THREE.PointLight; specs: ReturnType<typeof specs>; hide(): void }
+export function buildProps(ctx: Ctx): Props {
+  const time = { value: 0 }, root = new THREE.Group(); root.name = 'cine'; const light = new THREE.PointLight('#ffb070', 0, 14, 1.8); light.position.set(0, -50, 0); ctx.scene.add(root, light);
+  const fore = candles([[0, 0, .34, .045], [.16, -.1, .22, .05], [-.17, .05, .15, .055], [.05, .2, .11, .05], [-.33, -.12, .27, .04], [.36, .1, .1, .06], [-.1, -.26, .42, .042], [.3, -.32, .3, .045], [-.5, .15, .12, .055], [.55, -.18, .18, .05], [-.62, -.3, .36, .045], [.72, -.4, .13, .06]], time);
+  const sp = specs(time); root.add(sp.m); const lp = lamp(), book = manuscript(), dr = drafts(), { g: ai, u: au } = aisle(time); root.add(fore, lp, book, dr, ai);
+  const p: Props = { time, root, fore, lamp: lp, book, drafts: dr, aisle: ai, au, light, specs: sp, hide() { for (const o of [fore, lp, book, dr, ai, sp.m]) o.visible = false; sp.a.value = 0; light.intensity = 0; } }; root.traverse(o => { o.frustumCulled = false; }); return p; // left visible on purpose: the boot renders warm every shader, the first update hides them
+}

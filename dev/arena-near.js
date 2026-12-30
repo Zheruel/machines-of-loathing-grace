@@ -1,0 +1,4 @@
+// props between the pillars, seen from the rim. run(dirs)
+export async function run(dirs, cols = 2) { const g = window.__game, c = g.ctx; const W = innerWidth / cols | 0, H = W * innerHeight / innerWidth | 0, cv = Object.assign(document.createElement('canvas'), { width: innerWidth, height: H * Math.ceil(dirs.length / cols) }), x = cv.getContext('2d'); await g.step(1, false);
+  for (let i = 0; i < dirs.length; i++) { const a = dirs[i] * Math.PI / 180, s = Math.sin(a), k = Math.cos(a); for (let n = 0; n < 30; n++) { c.player.pos.set(s * 16 + k * 3, 0, k * 16 - s * 3); c.boss.pos.set(s * 23, 0, k * 23); g.tick(1 / 60); } x.drawImage(c.canvas, i % cols * W, (i / cols | 0) * H, W, H); }
+  cv.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#000;width:100%'; document.body.append(cv); }
